@@ -12,8 +12,8 @@ android {
         applicationId = "org.goedit.probe"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     buildFeatures {
@@ -37,7 +37,6 @@ dependencies {
     val media3 = "1.7.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-ui:$media3")
-    implementation("androidx.media3:media3-transformer:$media3")
-    implementation("androidx.media3:media3-effect:$media3")
+    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-min-gpl:8.1.9")
     testImplementation("junit:junit:4.13.2")
 }

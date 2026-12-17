@@ -1,10 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/extraction_rules"
         android:icon="@drawable/ic_probe"
-        android:label="GoEdit Probe"
+        android:label="GoEdit"
         android:theme="@style/ProbeTheme">
         <activity
             android:name=".MainActivity"

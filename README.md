@@ -6,11 +6,14 @@ shot selection, music sync and editing with proxies.
 
 > Not affiliated with or endorsed by GoPro, Inc. GoPro, HERO, Quik and HiLight are trademarks of GoPro, Inc.
 
-## GoEdit Probe
+## Android editor
 
-The first Android build checks local playback and short H.264 exports on phones
-and tablets running Android 8.0 or later. It reports advertised codec support,
-the decoder actually used, first-frame timing and playback errors.
+GoEdit runs on Android 8.0 or later on arm64-v8a and x86_64. Choose a clip,
+adjust the trim handles, preview the selected interval and choose a resolution.
+If Android cannot decode the video, GoEdit makes a temporary H.264 editing copy
+on the device using [FFmpegKit Min GPL](https://central.sonatype.com/artifact/dev.ffmpegkit-maintained/ffmpeg-kit-min-gpl/8.1.9).
+Export reads the original, encodes H.264 with 8-bit color and optional AAC audio,
+and writes independent MP4 files to Movies/GoEdit and Download/GoEdit.
 See the [device test procedure](docs/probe.md).
 
 Use JDK 21, Android SDK Platform 36 and Build Tools 35.0.0. Set
