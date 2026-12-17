@@ -6,11 +6,11 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import androidx.core.content.edit
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -22,6 +22,17 @@ class Library(private val context: Context) {
     private val resolver = context.contentResolver
     private val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
     private val decoding = Semaphore(1)
+    private val cache = mutableMapOf<Uri, Clip>()
+
+    var grid by mutableStateOf(prefs.getBoolean("grid", false))
+        private set
+
+    fun changeLayout(tiles: Boolean) {
+        grid = tiles
+        prefs.edit { putBoolean("grid", tiles) }
+    }
+
+    fun cached(uri: Uri) = cache[uri]
 
     var videos by mutableStateOf(
         prefs.getString("recent", "").orEmpty().lineSequence()
@@ -53,11 +64,19 @@ class Library(private val context: Context) {
         videos = items
         prefs.edit { putString("recent", items.joinToString("\n")) }
         removed.forEach {
+            cache.remove(it)
             runCatching { resolver.releasePersistableUriPermission(it, read) }
         }
     }
 
-    suspend fun load(uri: Uri): Clip = withContext(Dispatchers.IO) {
+    suspend fun load(uri: Uri): Clip {
+        cache[uri]?.let { return it }
+        val clip = readClip(uri)
+        if (uri in videos) cache[uri] = clip
+        return clip
+    }
+
+    private suspend fun readClip(uri: Uri): Clip = withContext(Dispatchers.IO) {
         decoding.withPermit {
             val name = runCatching {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {

@@ -1,17 +1,22 @@
 package org.goedit.probe
 
 import android.net.Uri
+import android.os.Build
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
@@ -22,16 +27,22 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -45,66 +56,158 @@ val Ink = Color(0xFF0D0E10)
 private val Muted = Color(0xFFA0A3AA)
 private val Panel = Color(0xFF1D1F23)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(library: Library, choose: () -> Unit, open: (Uri) -> Unit) {
     var settings by rememberSaveable { mutableStateOf(false) }
-    var grid by rememberSaveable { mutableStateOf(false) }
+    var menu by rememberSaveable { mutableStateOf<Uri?>(null) }
     val videos = library.videos
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-        LazyVerticalGrid(
-            columns = if (grid) GridCells.Adaptive(154.dp) else GridCells.Fixed(1),
-            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+    val focus by animateFloatAsState(
+        if (settings || menu != null) 1f else 0f, tween(290, easing = FastOutSlowInEasing), label = "focus"
+    )
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            val radius = 18.dp.toPx() * focus
+            renderEffect = if (Build.VERSION.SDK_INT >= 31 && radius > 0.1f) {
+                BlurEffect(radius, radius, TileMode.Clamp)
+            } else null
+            scaleX = 1f - 0.035f * focus
+            scaleY = scaleX
+        }.safeDrawingPadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 32.dp)
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Brand()
-                        Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { settings = true }) {
-                            Icon(Icons.Outlined.Settings, "Настройки", tint = Color.White)
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Brand()
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { settings = true }) {
+                    val rotation by animateFloatAsState(if (settings) 60f else 0f, tween(360), label = "gear")
+                    Icon(Icons.Outlined.Settings, "Настройки", Modifier.graphicsLayer {
+                        rotationZ = rotation
+                    }, tint = Color.White)
+                }
+            }
+            ImportCover(choose)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Недавние", fontSize = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+                Spacer(Modifier.weight(1f))
+                AnimatedVisibility(videos.isNotEmpty()) { LayoutToggle(library.grid, library::changeLayout) }
+            }
+            if (videos.isEmpty()) EmptyLibrary(choose) else RecentClips(library, open) { menu = it }
+        }
+    }
+    val selected = menu
+    if (settings || selected != null) {
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val dismiss = {
+            menu = null
+            settings = false
+        }
+        ModalBottomSheet(
+            onDismissRequest = dismiss,
+            sheetState = sheet,
+            containerColor = Color(0xF41D1F23),
+            scrimColor = Color(0x55000000),
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+        ) {
+            if (selected != null) {
+                val clip = library.cached(selected)
+                Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 28.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Thumbnail(clip, Modifier.width(98.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text(clip?.name ?: "Видео", fontWeight = FontWeight.Bold)
+                            Text(clip?.size.orEmpty(), color = Muted)
                         }
                     }
-                    ImportCover(choose)
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Недавние", fontSize = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
-                        Spacer(Modifier.weight(1f))
-                        if (videos.isNotEmpty()) LayoutToggle(grid) { grid = it }
+                    Spacer(Modifier.height(20.dp))
+                    Button(onClick = {
+                        dismiss()
+                        open(selected)
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Открыть видео")
+                    }
+                    TextButton(onClick = {
+                        dismiss()
+                        library.forget(selected)
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Убрать из недавних", color = Color.White)
                     }
                 }
+                return@ModalBottomSheet
             }
-            if (videos.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyLibrary(choose)
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
+                Text("Настройки", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(24.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Автовоспроизведение", fontWeight = FontWeight.SemiBold)
+                        Text("Запускать видео при открытии", color = Muted, fontSize = 14.sp)
+                    }
+                    Switch(checked = library.autoplay, onCheckedChange = { library.toggleAutoplay() })
                 }
-            }
-            items(videos, key = { it.toString() }) { uri ->
-                val clip by produceState<Clip?>(null, uri) { value = library.load(uri) }
-                RecentVideo(clip, grid, { open(uri) }, { library.forget(uri) })
+                HorizontalDivider(Modifier.padding(vertical = 18.dp), color = Color(0xFF35363A))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Вид недавних", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    LayoutToggle(library.grid, library::changeLayout)
+                }
             }
         }
     }
-    if (settings) {
-        AlertDialog(
-            onDismissRequest = { settings = false },
-            containerColor = Panel,
-            title = { Text("Настройки") },
-            text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Воспроизводить сразу после открытия", Modifier.weight(1f))
-                    Switch(checked = library.autoplay, onCheckedChange = { library.toggleAutoplay() })
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun RecentClips(library: Library, open: (Uri) -> Unit, menu: (Uri) -> Unit) {
+    val clips = library.videos.associateWith { uri ->
+        key(uri) {
+            val clip by produceState(library.cached(uri), uri) { value = library.load(uri) }
+            clip
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 540.dp) 3 else 2
+        SharedTransitionLayout {
+            AnimatedContent(
+                targetState = library.grid,
+                transitionSpec = {
+                    (fadeIn(tween(190, 90)) togetherWith fadeOut(tween(120)))
+                        .using(SizeTransform { _, _ -> tween(340, easing = FastOutSlowInEasing) })
+                },
+                label = "recent layout"
+            ) { grid ->
+                val count = if (grid) columns else 1
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    clips.keys.chunked(count).forEach { group ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            group.forEach { uri ->
+                                key(uri) {
+                                    val motion = Modifier.sharedElement(
+                                        rememberSharedContentState(uri),
+                                        this@AnimatedContent,
+                                        boundsTransform = { _, _ -> tween(340, easing = FastOutSlowInEasing) }
+                                    )
+                                    Box(Modifier.weight(1f)) {
+                                        RecentVideo(clips[uri], grid, motion, { open(uri) }, { menu(uri) })
+                                    }
+                                }
+                            }
+                            repeat(count - group.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
                 }
-            },
-            confirmButton = { TextButton(onClick = { settings = false }) { Text("Готово") } }
-        )
+            }
+        }
     }
 }
 
@@ -129,25 +232,39 @@ private fun Brand() {
 
 @Composable
 private fun ImportCover(choose: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) 0.965f else 1f,
+        spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "cover press"
+    )
     Box(
         Modifier.fillMaxWidth().heightIn(max = 340.dp).aspectRatio(1.48f)
-            .clip(RoundedCornerShape(24.dp)).clickable(onClick = choose)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
-        Image(
-            painterResource(R.drawable.ride), null, Modifier.matchParentSize(),
-            contentScale = ContentScale.Crop, alignment = Alignment.TopCenter
-        )
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0.35f to Color.Transparent, 0.72f to Color(0x40000000), 1f to Color(0xDE050607)
-        )))
-        Row(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Открыть видео", Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold,
-                fontSize = 26.sp, lineHeight = 29.sp, letterSpacing = (-0.9).sp)
-            Box(Modifier.size(52.dp).background(Ember, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Add, null, Modifier.size(30.dp), tint = Ink)
+        val photo = painterResource(R.drawable.ride)
+        if (Build.VERSION.SDK_INT >= 31) {
+            Image(photo, null, Modifier.matchParentSize().padding(8.dp)
+                .blur(36.dp, BlurredEdgeTreatment.Unbounded),
+                alpha = 0.40f, contentScale = ContentScale.Crop)
+        }
+        val shape = RoundedCornerShape(24.dp)
+        Box(Modifier.matchParentSize().clip(shape).border(1.dp, Color(0x19FFFFFF), shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = choose)) {
+            Image(photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                0.35f to Color.Transparent, 0.72f to Color(0x40000000), 1f to Color(0xDE050607)
+            )))
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Открыть видео", Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp, lineHeight = 29.sp, letterSpacing = (-0.9).sp)
+                Box(Modifier.size(52.dp).background(Ember, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Add, null, Modifier.size(30.dp), tint = Ink)
+                }
             }
         }
     }
@@ -155,25 +272,41 @@ private fun ImportCover(choose: () -> Unit) {
 
 @Composable
 private fun LayoutToggle(grid: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.clip(CircleShape).background(Panel).padding(3.dp)) {
-        for (tiles in listOf(false, true)) {
-            val active = grid == tiles
-            val label = if (tiles) "Плитка" else "Список"
-            Box(
-                Modifier.size(40.dp, 32.dp).clip(CircleShape)
-                    .background(if (active) Color(0xFF393B40) else Color.Transparent)
-                    .semantics { contentDescription = label }
-                    .clickable { change(tiles) },
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(Modifier.size(16.dp)) {
-                    val tint = if (active) Color.White else Muted
-                    val u = size.width / 16
-                    for (y in if (tiles) listOf(0, 9) else listOf(1, 7, 13)) {
-                        for (x in if (tiles) listOf(0, 9) else listOf(0, 5)) {
-                            val width = if (tiles) 7 else if (x == 0) 2 else 11
-                            drawRoundRect(tint, Offset(x * u, y * u), Size(width * u, if (tiles) 7 * u else 2 * u), CornerRadius(u))
-                        }
+    val position by animateDpAsState(
+        if (grid) 46.dp else 0.dp, spring(dampingRatio = 0.75f, stiffness = 420f), label = "thumb"
+    )
+    Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.size(98.dp, 40.dp).background(Color(0xFF25262A), CircleShape).padding(3.dp)) {
+            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(position.roundToPx(), 0) }
+                .size(46.dp, 34.dp).graphicsLayer {
+                    shadowElevation = 9.dp.toPx()
+                    shape = CircleShape
+                    ambientShadowColor = Ember
+                    spotShadowColor = Ember
+                }.background(Brush.verticalGradient(listOf(Color(0xFFFF8954), Ember)), CircleShape))
+        }
+        Row { LayoutOptions(grid, change) }
+    }
+}
+
+@Composable
+private fun LayoutOptions(grid: Boolean, change: (Boolean) -> Unit) {
+    for (tiles in listOf(false, true)) {
+        val active = grid == tiles
+        val label = if (tiles) "Плитка" else "Список"
+        Box(
+            Modifier.size(46.dp, 48.dp).clip(CircleShape)
+                .semantics { contentDescription = label }
+                .selectable(active, role = Role.Tab) { change(tiles) },
+            contentAlignment = Alignment.Center
+        ) {
+            val tint by animateColorAsState(if (active) Ink else Muted, tween(180), label = "layout icon")
+            Canvas(Modifier.size(16.dp)) {
+                val u = size.width / 16
+                for (y in if (tiles) listOf(0, 9) else listOf(1, 7, 13)) {
+                    for (x in if (tiles) listOf(0, 9) else listOf(0, 5)) {
+                        val width = if (tiles) 7 else if (x == 0) 2 else 11
+                        drawRoundRect(tint, Offset(x * u, y * u), Size(width * u, if (tiles) 7 * u else 2 * u), CornerRadius(u))
                     }
                 }
             }
@@ -207,18 +340,23 @@ private fun EmptyLibrary(choose: () -> Unit) {
 }
 
 @Composable
-private fun RecentVideo(clip: Clip?, grid: Boolean, open: () -> Unit, forget: () -> Unit) {
-    val modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = open)
+private fun RecentVideo(clip: Clip?, grid: Boolean, modifier: Modifier, open: () -> Unit, menu: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(stiffness = 540f), label = "clip press")
+    val card = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
+        .clip(RoundedCornerShape(14.dp))
+        .clickable(interactionSource = interaction, indication = null, onClick = open)
     if (grid) {
-        Column(modifier) {
-            Thumbnail(clip, Modifier.fillMaxWidth())
-            Details(clip, forget)
+        Column(card) {
+            Thumbnail(clip, Modifier.fillMaxWidth().then(modifier))
+            Details(clip, menu)
         }
     } else {
-        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-            Thumbnail(clip, Modifier.fillMaxWidth(0.35f))
+        Row(card, verticalAlignment = Alignment.CenterVertically) {
+            Thumbnail(clip, Modifier.fillMaxWidth(0.35f).then(modifier))
             Spacer(Modifier.width(14.dp))
-            Details(clip, forget)
+            Details(clip, menu)
         }
     }
 }
@@ -226,10 +364,19 @@ private fun RecentVideo(clip: Clip?, grid: Boolean, open: () -> Unit, forget: ()
 @Composable
 private fun Thumbnail(clip: Clip?, modifier: Modifier) {
     Box(modifier.aspectRatio(1.68f).clip(RoundedCornerShape(13.dp)).background(Panel)) {
-        if (clip?.frame != null) {
-            Image(clip.frame.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-        } else {
-            Icon(Icons.Default.PlayArrow, null, Modifier.align(Alignment.Center), tint = Muted)
+        Crossfade(clip?.frame, Modifier.matchParentSize(), animationSpec = tween(320), label = "thumbnail") { frame ->
+            if (frame != null) {
+                Image(frame.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF3B3534), Panel))),
+                    contentAlignment = Alignment.Center) {
+                    if (clip != null && clip.width >= 3840) {
+                        Text("4K", color = Muted, fontWeight = FontWeight.Black, fontSize = 21.sp)
+                    } else {
+                        Icon(Icons.Default.PlayArrow, null, tint = Muted)
+                    }
+                }
+            }
         }
         if (clip != null && clip.durationMs > 0) {
             Text(clip.duration, Modifier.align(Alignment.BottomEnd).padding(6.dp)
@@ -240,24 +387,15 @@ private fun Thumbnail(clip: Clip?, modifier: Modifier) {
 }
 
 @Composable
-private fun Details(clip: Clip?, forget: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
+private fun Details(clip: Clip?, menu: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(clip?.name?.substringBeforeLast('.') ?: "Загрузка…", maxLines = 1, overflow = TextOverflow.Ellipsis,
                 fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(clip?.size.orEmpty(), color = Muted, fontSize = 13.sp, maxLines = 1)
         }
-        Box {
-            IconButton(onClick = { menu = true }) {
-                Icon(Icons.Default.MoreVert, "Действия с видео", tint = Muted)
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Убрать из недавних") }, onClick = {
-                    menu = false
-                    forget()
-                })
-            }
+        IconButton(onClick = menu) {
+            Icon(Icons.Default.MoreVert, "Действия с видео", tint = Muted)
         }
     }
 }
