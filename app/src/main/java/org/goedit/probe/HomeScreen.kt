@@ -14,7 +14,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,8 +26,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -117,7 +114,7 @@ fun HomeScreen(library: Library, choose: () -> Unit, open: (Uri) -> Unit) {
             sheetState = sheet,
             containerColor = Color(0xF41D1F23),
             scrimColor = Color(0x55000000),
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
         ) {
             if (selected != null) {
                 val clip = library.cached(selected)
@@ -243,16 +240,11 @@ private fun ImportCover(choose: () -> Unit) {
         Modifier.fillMaxWidth().heightIn(max = 340.dp).aspectRatio(1.48f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
-        val photo = painterResource(R.drawable.ride)
-        if (Build.VERSION.SDK_INT >= 31) {
-            Image(photo, null, Modifier.matchParentSize().padding(8.dp)
-                .blur(36.dp, BlurredEdgeTreatment.Unbounded),
-                alpha = 0.40f, contentScale = ContentScale.Crop)
-        }
-        val shape = RoundedCornerShape(24.dp)
+        val photo = painterResource(R.drawable.surf)
+        val shape = RoundedCornerShape(12.dp)
         Box(Modifier.matchParentSize().clip(shape).border(1.dp, Color(0x19FFFFFF), shape)
             .clickable(interactionSource = interaction, indication = null, onClick = choose)) {
-            Image(photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+            Image(photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alignment = Alignment.Center)
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                 0.35f to Color.Transparent, 0.72f to Color(0x40000000), 1f to Color(0xDE050607)
             )))
@@ -262,7 +254,7 @@ private fun ImportCover(choose: () -> Unit) {
             ) {
                 Text("Открыть видео", Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold,
                     fontSize = 26.sp, lineHeight = 29.sp, letterSpacing = (-0.9).sp)
-                Box(Modifier.size(52.dp).background(Ember, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(52.dp).background(Ember, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Add, null, Modifier.size(30.dp), tint = Ink)
                 }
             }
@@ -276,14 +268,9 @@ private fun LayoutToggle(grid: Boolean, change: (Boolean) -> Unit) {
         if (grid) 46.dp else 0.dp, spring(dampingRatio = 0.75f, stiffness = 420f), label = "thumb"
     )
     Box(contentAlignment = Alignment.Center) {
-        Box(Modifier.size(98.dp, 40.dp).background(Color(0xFF25262A), CircleShape).padding(3.dp)) {
+        Box(Modifier.size(98.dp, 40.dp).background(Color(0xFF25262A), RoundedCornerShape(10.dp)).padding(3.dp)) {
             Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(position.roundToPx(), 0) }
-                .size(46.dp, 34.dp).graphicsLayer {
-                    shadowElevation = 9.dp.toPx()
-                    shape = CircleShape
-                    ambientShadowColor = Ember
-                    spotShadowColor = Ember
-                }.background(Brush.verticalGradient(listOf(Color(0xFFFF8954), Ember)), CircleShape))
+                .size(46.dp, 34.dp).background(Ember, RoundedCornerShape(7.dp)))
         }
         Row { LayoutOptions(grid, change) }
     }
@@ -295,7 +282,7 @@ private fun LayoutOptions(grid: Boolean, change: (Boolean) -> Unit) {
         val active = grid == tiles
         val label = if (tiles) "Плитка" else "Список"
         Box(
-            Modifier.size(46.dp, 48.dp).clip(CircleShape)
+            Modifier.size(46.dp, 48.dp).clip(RoundedCornerShape(10.dp))
                 .semantics { contentDescription = label }
                 .selectable(active, role = Role.Tab) { change(tiles) },
             contentAlignment = Alignment.Center
@@ -317,7 +304,7 @@ private fun LayoutOptions(grid: Boolean, change: (Boolean) -> Unit) {
 @Composable
 private fun EmptyLibrary(choose: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = choose)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = choose)
             .padding(vertical = 26.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -345,7 +332,7 @@ private fun RecentVideo(clip: Clip?, grid: Boolean, modifier: Modifier, open: ()
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(stiffness = 540f), label = "clip press")
     val card = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
-        .clip(RoundedCornerShape(14.dp))
+        .clip(RoundedCornerShape(8.dp))
         .clickable(interactionSource = interaction, indication = null, onClick = open)
     if (grid) {
         Column(card) {
@@ -363,7 +350,7 @@ private fun RecentVideo(clip: Clip?, grid: Boolean, modifier: Modifier, open: ()
 
 @Composable
 private fun Thumbnail(clip: Clip?, modifier: Modifier) {
-    Box(modifier.aspectRatio(1.68f).clip(RoundedCornerShape(13.dp)).background(Panel)) {
+    Box(modifier.aspectRatio(1.68f).clip(RoundedCornerShape(8.dp)).background(Panel)) {
         Crossfade(clip?.frame, Modifier.matchParentSize(), animationSpec = tween(320), label = "thumbnail") { frame ->
             if (frame != null) {
                 Image(frame.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

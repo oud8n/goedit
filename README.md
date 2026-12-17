@@ -32,3 +32,7 @@ With Go 1.24 or later, run `go run . /path/to/clip.mp4` from
 data. This tool runs independently of the Android app.
 
 License: GPLv3.
+
+## Cover photograph
+
+[Surfer under a wave](https://commons.wikimedia.org/wiki/File:Surfer_under_a_wave_(Unsplash).jpg) by Jeremy Bishop, photographed with a GoPro HERO4 Silver. [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
