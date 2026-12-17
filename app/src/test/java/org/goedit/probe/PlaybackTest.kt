@@ -7,6 +7,15 @@ import org.junit.Test
 
 class PlaybackTest {
     @Test
+    fun decoderFailureIsDistinctFromMissingInput() {
+        val decoder = Playback(error = "ERROR_CODE_DECODING_FAILED · MediaCodecDecoderException")
+        val missing = Playback(error = "ERROR_CODE_IO_FILE_NOT_FOUND")
+        assertTrue(decoder.failureTitle.contains("декодировать"))
+        assertTrue(missing.failureTitle.contains("прочитать"))
+        assertTrue(decoder.report().contains("MediaCodecDecoderException"))
+    }
+
+    @Test
     fun firstFrameAfterTimeoutClearsWarning() {
         val delayed = Playback(waiting = true)
         assertTrue(delayed.status.contains("5 секунд"))

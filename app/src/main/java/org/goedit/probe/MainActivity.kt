@@ -85,6 +85,9 @@ private fun ProbeScreen(probe: ProbeModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let(probe::open)
     }
+    val proxyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        it?.let(probe::playProxy)
+    }
     val choose = { picker.launch(arrayOf("video/*")) }
     if (probe.atHome) {
         HomeScreen(probe.library, choose, probe::open)
@@ -110,27 +113,40 @@ private fun ProbeScreen(probe: ProbeModel) {
 
         val player = probe.player
         if (player != null) {
-            Text(if (probe.showingPreview) "Результат экспорта" else "Оригинал",
-                style = MaterialTheme.typography.titleLarge)
-            AndroidView(
-                factory = { PlayerView(it) },
-                update = { it.player = player },
-                onRelease = { it.player = null },
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.60f)
-                    .aspectRatio(16f / 9f)
-                    .background(Color.Black)
-            )
+            Text(probe.mode.title, style = MaterialTheme.typography.titleLarge)
             val state = probe.current
-            Text(state.status, color = if (state.error == null && !state.waiting)
-                MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (value in listOf("Картинка есть", "Чёрный экран")) {
-                    FilterChip(
-                        selected = state.observation == value,
-                        onClick = { probe.observe(value) },
-                        label = { Text(value) }
-                    )
+            if (state.error == null) {
+                AndroidView(
+                    factory = { PlayerView(it) },
+                    update = { it.player = player },
+                    onRelease = { it.player = null },
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.60f)
+                        .aspectRatio(16f / 9f)
+                        .background(Color.Black)
+                )
+                Text(state.status, color = if (!state.waiting)
+                    MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (value in listOf("Картинка есть", "Чёрный экран")) {
+                        FilterChip(
+                            selected = state.observation == value,
+                            onClick = { probe.observe(value) },
+                            label = { Text(value) }
+                        )
+                    }
+                }
+            } else {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(state.failureTitle, style = MaterialTheme.typography.titleMedium)
+                        if (probe.mode != ProbeModel.Mode.EXPORT) {
+                            Text("Если есть копия ролика в H.264, выберите её для просмотра. Тест экспорта использует оригинал.")
+                            Button(onClick = { proxyPicker.launch(arrayOf("video/*")) }) {
+                                Text("Выбрать копию")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -139,10 +155,11 @@ private fun ProbeScreen(probe: ProbeModel) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             TextButton(onClick = probe::cancelExport) { Text("Отменить экспорт") }
         } else {
-            if (probe.hasPreview || player == null || probe.current.error != null) {
-                OutlinedButton(onClick = { probe.play(probe.hasPreview && !probe.showingPreview) }) {
-                    Text(if (probe.hasPreview && !probe.showingPreview) "Открыть результат" else "Открыть оригинал")
-                }
+            if (probe.mode != ProbeModel.Mode.ORIGINAL || player == null || probe.current.error != null) {
+                OutlinedButton(onClick = probe::playOriginal) { Text("Открыть оригинал") }
+            }
+            if (probe.hasPreview && probe.mode != ProbeModel.Mode.EXPORT) {
+                OutlinedButton(onClick = probe::playExport) { Text("Открыть результат") }
             }
             OutlinedButton(onClick = probe::export, modifier = Modifier.fillMaxWidth()) {
                 Text("Тест экспорта · до 5 с · H.264")

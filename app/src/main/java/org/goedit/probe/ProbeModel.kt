@@ -14,6 +14,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.effect.Presentation
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
@@ -50,18 +51,27 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
     private var source: Uri? = null
     private var info by mutableStateOf("")
     private var original by mutableStateOf(Playback())
+    private var proxy by mutableStateOf<Playback?>(null)
     private var preview by mutableStateOf<Playback?>(null)
 
     var player by mutableStateOf<ExoPlayer?>(null)
         private set
-    var showingPreview by mutableStateOf(false)
+    enum class Mode(val title: String) {
+        ORIGINAL("Оригинал"), PROXY("Копия для просмотра"), EXPORT("Результат экспорта")
+    }
+
+    var mode by mutableStateOf(Mode.ORIGINAL)
         private set
     var exporting by mutableStateOf(false)
         private set
     var exportStatus by mutableStateOf("")
         private set
 
-    val current get() = if (showingPreview) checkNotNull(preview) else original
+    val current get() = when (mode) {
+        Mode.ORIGINAL -> original
+        Mode.PROXY -> checkNotNull(proxy)
+        Mode.EXPORT -> checkNotNull(preview)
+    }
     val hasPreview get() = preview != null
 
     val report get() = buildString {
@@ -72,6 +82,11 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
         appendLine()
         appendLine("Оригинал")
         appendLine(original.report())
+        proxy?.let {
+            appendLine()
+            appendLine(Mode.PROXY.title)
+            appendLine(it.report())
+        }
         if (exportStatus.isNotEmpty()) {
             appendLine()
             appendLine(exportStatus)
@@ -84,6 +99,7 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
         releasePlayer()
         output.delete()
         source = uri
+        proxy = null
         library.remember(uri)
         atHome = false
         preview = null
@@ -100,23 +116,32 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
         original = Playback()
-        play(false)
+        playOriginal()
     }
 
     private fun update(value: Playback) {
-        if (showingPreview) preview = value else original = value
+        when (mode) {
+            Mode.ORIGINAL -> original = value
+            Mode.PROXY -> proxy = value
+            Mode.EXPORT -> preview = value
+        }
     }
 
     fun observe(value: String) = update(current.copy(observation = value))
 
-    fun play(result: Boolean) {
+    fun playOriginal() = play(Mode.ORIGINAL, checkNotNull(source), original)
+
+    fun playExport() = play(Mode.EXPORT, Uri.fromFile(output), preview)
+
+    fun playProxy(uri: Uri) = play(Mode.PROXY, uri, null)
+
+    private fun play(target: Mode, uri: Uri, previous: Playback?) {
         releasePlayer()
-        showingPreview = result
-        val previous = if (result) preview else original
+        mode = target
         update(Playback(observation = previous?.observation, seeks = previous?.seeks ?: 0))
-        val uri = if (result) Uri.fromFile(output) else checkNotNull(source)
         val start = SystemClock.elapsedRealtime()
-        val instance = ExoPlayer.Builder(app).build()
+        val renderers = DefaultRenderersFactory(app).setEnableDecoderFallback(true)
+        val instance = ExoPlayer.Builder(app, renderers).build()
         player = instance
         instance.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoDecoderInitialized(
@@ -161,14 +186,14 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
         }
         instance.setMediaItem(MediaItem.fromUri(uri))
         instance.prepare()
-        if (result || library.autoplay) instance.play()
+        if (target == Mode.EXPORT || library.autoplay) instance.play()
     }
 
     fun export() {
         val uri = source ?: return
         if (exporting) return
         releasePlayer()
-        showingPreview = false
+        mode = Mode.ORIGINAL
         preview = null
         output.delete()
         exporting = true
@@ -184,7 +209,7 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
                 exporting = false
                 exportStatus = "Экспорт H.264 · ${exportResult.width} × ${exportResult.height} · " +
                     "${exportResult.videoFrameCount} кадров · ${exportResult.videoEncoderName ?: "без перекодирования"}"
-                play(true)
+                playExport()
             }
 
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {

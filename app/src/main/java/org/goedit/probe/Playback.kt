@@ -9,6 +9,13 @@ data class Playback(
     val error: String? = null,
     val observation: String? = null
 ) {
+    val failureTitle: String
+        get() = when {
+            error?.startsWith("ERROR_CODE_DECOD") == true -> "Устройство не смогло декодировать видео"
+            error?.startsWith("ERROR_CODE_IO_") == true -> "Не удалось прочитать файл"
+            else -> "Не удалось воспроизвести видео"
+        }
+
     val status: String
         get() = when {
             error != null -> error
