@@ -36,13 +36,16 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
     var atHome by mutableStateOf(true)
         private set
 
-    enum class Task { OPEN, PROXY, EXPORT, SAVE }
+    enum class Task { OPEN, PROXY, ANALYZE, MONTAGE, EXPORT, SAVE }
 
     private var work: Job? = null
     private var timeout: Job? = null
     private var fragment: Job? = null
     private var proxyFile: File? = null
     private lateinit var source: Uri
+    var montage by mutableStateOf<Montage?>(null)
+        private set
+    private var pendingVideos = emptyList<Uri>()
     private var info by mutableStateOf("")
     private var original by mutableStateOf(Playback())
     private var proxy by mutableStateOf<Playback?>(null)
@@ -100,6 +103,10 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
         releasePlayer()
         proxyFile?.delete()
         proxyFile = null
+        montage = null
+        pendingVideos = emptyList()
+        video = null
+        selection = null
         atHome = true
     }
 
@@ -125,8 +132,79 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun videosPicked(picked: List<Uri>) {
+        if (picked.isEmpty() || task != null) return
+        val unique = picked.distinct()
+        if (atHome && unique.size == 1) return open(unique.single())
+        val previous = montage ?: Montage(emptyList())
+        val single = !atHome && montage == null && video != null
+        val existing = previous.clips.map { it.uri } + if (single) listOf(source) else emptyList()
+        val added = unique - existing.toSet()
+        if (added.isEmpty()) {
+            problem = "Эти видео уже в монтаже"
+            return
+        }
+        val inputs = if (single) listOf(source) + added else added
+        val trim = selection?.takeIf { single && it.lengthMs != video?.durationMs }
+        if (atHome || video == null) {
+            pendingVideos = inputs
+            original = Playback()
+            proxy = null
+            info = ""
+            atHome = false
+            quality = 0
+        }
+        player?.pause()
+        runTask(Task.ANALYZE) {
+            val clips = inputs.mapIndexed { index, uri ->
+                val progressForClip = reportProgress()
+                analyzeClip(app, uri, previous, if (index == 0) trim else null) {
+                    progressForClip((index + it) / inputs.size)
+                }
+            }
+            preview(previous.copy(clips = previous.clips + clips))
+            added.asReversed().takeLast(12).forEach(library::remember)
+        }
+    }
+
+    fun remix(project: Montage) {
+        if (task != null || project == montage) return
+        player?.pause()
+        runTask(Task.MONTAGE) { preview(project) }
+    }
+
+    private suspend fun preview(project: Montage) {
+        task = Task.MONTAGE
+        progress = 0f
+        val file = File.createTempFile("montage-", ".mp4", app.cacheDir)
+        try {
+            renderMontage(app, project, file, project.size.fit(1080), true, reportProgress())
+            releasePlayer()
+            proxyFile?.delete()
+            proxyFile = file
+            if (video?.size != project.size) quality = 0
+            video = SourceVideo(project.size, project.durationMs, true)
+            selection = Selection(0, project.durationMs)
+            pendingVideos = emptyList()
+            montage = project
+            resumeMs = 0L
+            proxy = Playback()
+            original = Playback()
+            info = "Автомонтаж · ${project.clips.size} видео · ${timeLabel(project.durationMs)} · 30 кадр/с"
+            play(Uri.fromFile(file))
+        } finally {
+            if (proxyFile != file) file.delete()
+        }
+    }
+
     fun retry() {
-        if (video == null) open(source) else prepareProxy()
+        val project = montage
+        when {
+            pendingVideos.isNotEmpty() -> videosPicked(pendingVideos)
+            project != null -> runTask(Task.MONTAGE) { preview(project) }
+            video == null -> open(source)
+            else -> prepareProxy()
+        }
     }
 
     private fun update(value: Playback) {
@@ -152,6 +230,8 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
                 problem = when {
                     task == Task.OPEN -> "Не удалось открыть видео. Проверьте доступ к файлу."
                     e.isOutOfSpace() -> "Недостаточно места. Освободите память и повторите попытку."
+                    task == Task.ANALYZE -> "Не удалось прочитать один из клипов. Проверьте доступ к файлам."
+                    task == Task.MONTAGE -> "Не удалось собрать видео. Проверьте исходные файлы и музыку."
                     task == Task.SAVE -> "Не удалось сохранить обе копии. Проверьте место и доступ к хранилищу."
                     else -> "Не удалось обработать видео. Проверьте файл и свободное место."
                 }
@@ -165,10 +245,15 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
 
     private suspend fun transcode(file: File, size: Resolution, trim: Selection?) {
         val duration = trim?.lengthMs ?: checkNotNull(video).durationMs
+        render(app, source, file, size, trim, duration, reportProgress())
+    }
+
+    private suspend fun reportProgress(): (Float) -> Unit {
         val owner = currentCoroutineContext()[Job]
-        render(app, source, file, size, trim, duration) { value ->
+        val kind = task
+        return { value ->
             viewModelScope.launch {
-                if (owner == work && task != null && task != Task.SAVE) progress = value
+                if (owner == work && task == kind && value > progress) progress = value
             }
         }
     }
@@ -306,7 +391,9 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
         runTask(Task.EXPORT) {
             val file = File.createTempFile("export-", ".mp4", app.cacheDir)
             try {
-                transcode(file, size, range)
+                val project = montage
+                if (project == null) transcode(file, size, range)
+                else renderMontage(app, project, file, size, false, reportProgress())
                 task = Task.SAVE
                 saved = saveBoth(app, file)
             } finally {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -91,6 +93,7 @@ fun HomeScreen(library: Library, choose: () -> Unit, open: (Uri) -> Unit) {
                 }
             }
             ImportCover(choose)
+            TipsPanel()
             Row(
                 Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -158,6 +161,74 @@ fun HomeScreen(library: Library, choose: () -> Unit, open: (Uri) -> Unit) {
                     Text("Вид недавних", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                     LayoutToggle(library.grid, library::changeLayout)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TipsPanel() {
+    val tips = listOf(
+        "Несколько видео" to "В проводнике зажмите первый ролик, затем отметьте остальные.",
+        "Правка клипа" to "Нажмите на клип в ленте, чтобы обрезать его или поменять порядок.",
+        "Своя музыка" to "В автомонтаже выберите файл с телефона или найдите трек в поиске.",
+        "Две копии" to "При экспорте видео попадёт и в галерею, и в папку «Загрузки»."
+    )
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    val next = { page = (page + 1) % tips.size }
+    val previous = { page = (page - 1 + tips.size) % tips.size }
+    Box(
+        Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 72.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF25262A))
+            .pointerInput(Unit) {
+                var distance = 0f
+                var changed = false
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        if (!changed) {
+                            distance += amount
+                            if (distance < -24.dp.toPx()) {
+                                next()
+                                changed = true
+                            } else if (distance > 24.dp.toPx()) {
+                                previous()
+                                changed = true
+                            }
+                        }
+                    },
+                    onDragEnd = {
+                        distance = 0f
+                        changed = false
+                    },
+                    onDragCancel = {
+                        distance = 0f
+                        changed = false
+                    }
+                )
+            }
+            .clickable(onClick = next)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = { (slideInHorizontally { it / 2 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 2 } + fadeOut()) },
+            label = "tips"
+        ) { index ->
+            Column(Modifier.fillMaxWidth().padding(end = 48.dp)) {
+                Text(tips[index].first, color = Ember, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(tips[index].second, color = Color.White, fontSize = 12.sp, lineHeight = 15.sp,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(bottom = 1.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            tips.indices.forEach { index ->
+                val color by animateColorAsState(if (index == page) Ember else Color(0xFF62656B), tween(180), label = "tip indicator")
+                Box(Modifier.size(if (index == page) 14.dp else 5.dp, 5.dp).background(color, RoundedCornerShape(4.dp)))
             }
         }
     }

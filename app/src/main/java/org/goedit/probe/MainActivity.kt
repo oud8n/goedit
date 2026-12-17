@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -78,11 +79,10 @@ private val Subtle = Color(0xFFA8ABB2)
 
 @Composable
 private fun ProbeScreen(probe: ProbeModel) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        it?.let(probe::open)
-    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), probe::videosPicked)
+    val choose = { picker.launch(arrayOf("video/*")) }
     if (probe.atHome) {
-        HomeScreen(probe.library, { picker.launch(arrayOf("video/*")) }, probe::open)
+        HomeScreen(probe.library, choose, probe::open)
         return
     }
     BackHandler { if (probe.task == null) probe.home() else probe.cancel() }
@@ -100,8 +100,11 @@ private fun ProbeScreen(probe: ProbeModel) {
             IconButton(onClick = probe::home, enabled = probe.task != ProbeModel.Task.SAVE) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "На главную")
             }
-            Text("Монтаж", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(if (probe.montage == null) "Монтаж" else "Автомонтаж", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
+            if (probe.task == null && probe.video != null) {
+                IconButton(onClick = choose) { Icon(Icons.Default.Add, "Добавить видео", tint = Ember) }
+            }
             TextButton(onClick = { details = !details }) { Text("Отчёт") }
         }
         val task = probe.task
@@ -118,17 +121,27 @@ private fun ProbeScreen(probe: ProbeModel) {
                     .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.53f)
                     .aspectRatio(16f / 9f).clip(Corner).background(Color.Black)
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Исходник  ${video.size.label}", color = Subtle, style = MaterialTheme.typography.labelLarge)
-                if (probe.isProxy) {
-                    Text("Прокси  ${video.size.fit(1080).label}", color = Ember, style = MaterialTheme.typography.labelLarge)
+            val project = probe.montage
+            if (project == null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Исходник  ${video.size.label}", color = Subtle, style = MaterialTheme.typography.labelLarge)
+                    if (probe.isProxy) {
+                        Text("Прокси  ${video.size.fit(1080).label}", color = Ember, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
+                TrimControls(probe, video, checkNotNull(probe.selection))
+                TextButton(onClick = choose, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, null)
+                    Text("Добавить видео для автомонтажа")
+                }
+            } else {
+                MontageControls(probe, project, choose)
             }
-            EditControls(probe, video, checkNotNull(probe.selection))
+            ExportControls(probe, video, checkNotNull(probe.selection))
         } else {
             Text(probe.problem ?: probe.current.failureTitle, color = MaterialTheme.colorScheme.error)
             Button(onClick = probe::retry, shape = Corner) {
-                Text(if (video == null) "Повторить открытие" else "Создать копию для монтажа")
+                Text("Повторить")
             }
         }
         if (details) {
@@ -157,7 +170,9 @@ private fun WorkPanel(probe: ProbeModel, task: ProbeModel.Task) {
     val heading = when (task) {
         ProbeModel.Task.OPEN -> "Открываем видео"
         ProbeModel.Task.PROXY -> "Готовим копию для монтажа"
-        ProbeModel.Task.EXPORT -> "Экспортируем из оригинала"
+        ProbeModel.Task.ANALYZE -> "Ищем моменты по звуку"
+        ProbeModel.Task.MONTAGE -> "Собираем предпросмотр"
+        ProbeModel.Task.EXPORT -> if (probe.montage == null) "Экспортируем из оригинала" else "Собираем из оригиналов"
         ProbeModel.Task.SAVE -> "Сохраняем в галерею и файлы"
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -177,15 +192,7 @@ private fun WorkPanel(probe: ProbeModel, task: ProbeModel.Task) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditControls(probe: ProbeModel, video: SourceVideo, selection: Selection) {
-    val context = LocalContext.current
-    val choices = video.size.choices
-    val index = probe.quality
-    val size = choices.getOrElse(index) { choices.first() }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) probe.export(size)
-        else Toast.makeText(context, "Для сохранения нужен доступ к хранилищу", Toast.LENGTH_LONG).show()
-    }
+private fun TrimControls(probe: ProbeModel, video: SourceVideo, selection: Selection) {
     Column(Modifier.fillMaxWidth().background(Color(0xFF1B1D21), Corner).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Обрезка", fontWeight = FontWeight.SemiBold)
@@ -207,6 +214,43 @@ private fun EditControls(probe: ProbeModel, video: SourceVideo, selection: Selec
             Text(timeLabel(selection.startMs))
             Text(timeLabel(selection.endMs))
         }
+    }
+}
+
+@Composable
+private fun MontageControls(probe: ProbeModel, project: Montage, choose: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("${project.clips.size} видео  ·  ${timeLabel(project.durationMs)}", fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.weight(1f))
+        TextButton(
+            enabled = project.clips.any { !it.pinned && it.video.durationMs > project.lengthMs },
+            onClick = { probe.remix(project.recut(take = project.variant + 1)) }
+        ) { Text("Другой вариант") }
+    }
+    ClipStrip(probe.library, project.clips, choose) { probe.remix(project.copy(clips = it)) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Длина клипа", Modifier.weight(1f), color = Subtle)
+        for (seconds in listOf(2L, 4L, 6L)) {
+            FilterChip(
+                selected = seconds * 1000 == project.lengthMs,
+                onClick = { probe.remix(project.recut(length = seconds * 1000)) },
+                label = { Text("$seconds с") },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Ember, selectedLabelColor = Ink)
+            )
+        }
+    }
+    MusicPicker(project.music) { probe.remix(project.copy(music = it)) }
+}
+
+@Composable
+private fun ExportControls(probe: ProbeModel, video: SourceVideo, selection: Selection) {
+    val context = LocalContext.current
+    val choices = video.size.choices
+    val index = probe.quality
+    val size = choices.getOrElse(index) { choices.first() }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) probe.export(size)
+        else Toast.makeText(context, "Для сохранения нужен доступ к хранилищу", Toast.LENGTH_LONG).show()
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Качество", fontWeight = FontWeight.SemiBold)
