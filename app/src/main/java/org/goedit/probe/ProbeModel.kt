@@ -32,6 +32,17 @@ import kotlinx.coroutines.withContext
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class ProbeModel(private val app: Application) : AndroidViewModel(app) {
+    val library = Library(app)
+    var atHome by mutableStateOf(true)
+        private set
+
+    fun home() {
+        inspection?.cancel()
+        cancelExport()
+        releasePlayer()
+        atHome = true
+    }
+
     private val output = File(app.cacheDir, "probe.mp4")
     private var inspection: Job? = null
     private var timeout: Job? = null
@@ -73,6 +84,8 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
         releasePlayer()
         output.delete()
         source = uri
+        library.remember(uri)
+        atHome = false
         preview = null
         exportStatus = ""
         info = "Читаем параметры видео…"
@@ -148,7 +161,7 @@ class ProbeModel(private val app: Application) : AndroidViewModel(app) {
         }
         instance.setMediaItem(MediaItem.fromUri(uri))
         instance.prepare()
-        instance.play()
+        if (result || library.autoplay) instance.play()
     }
 
     fun export() {

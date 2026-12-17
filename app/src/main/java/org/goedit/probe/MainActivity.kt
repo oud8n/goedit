@@ -7,6 +7,13 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -46,13 +53,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK)
+        )
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFF81EBD0),
-                    onPrimary = Color(0xFF00382D),
-                    surface = Color(0xFF101416)
+                    primary = Ember,
+                    onPrimary = Ink,
+                    onSurface = Color.White,
+                    surface = Ink
                 )
             ) {
                 Surface(Modifier.fillMaxSize()) { ProbeScreen(probe) }
@@ -74,24 +85,30 @@ private fun ProbeScreen(probe: ProbeModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let(probe::open)
     }
+    val choose = { picker.launch(arrayOf("video/*")) }
+    if (probe.atHome) {
+        HomeScreen(probe.library, choose, probe::open)
+        return
+    }
+    BackHandler { probe.home() }
     val scroll = rememberScrollState()
     Column(
         Modifier.safeDrawingPadding().verticalScroll(scroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("GoEdit Probe", style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = probe::home) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "На главную")
+            }
+            Text("Просмотр", style = MaterialTheme.typography.headlineSmall)
+        }
         Button(
-            onClick = { picker.launch(arrayOf("video/*")) },
+            onClick = choose,
             enabled = !probe.exporting,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Выбрать видео") }
 
         val player = probe.player
-        if (player == null && probe.exportStatus.isEmpty()) {
-            Text("Откройте оригинал с камеры. Проверьте картинку и звук в начале ролика и после перемотки.")
-            Text("Файл останется на устройстве. Исходник не изменится.")
-            return@Column
-        }
         if (player != null) {
             Text(if (probe.showingPreview) "Результат экспорта" else "Оригинал",
                 style = MaterialTheme.typography.titleLarge)
